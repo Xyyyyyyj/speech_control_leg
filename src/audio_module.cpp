@@ -9,6 +9,7 @@
 #include <esp_heap_caps.h>
 
 #include "config.h"
+#include "serial_log.h"
 
 static i2s_chan_handle_t s_rx_handle = nullptr;
 static bool s_ready = false;
@@ -25,7 +26,7 @@ static bool init_mic_i2s() {
     chan_cfg.auto_clear = true;
 
     if (i2s_new_channel(&chan_cfg, nullptr, &s_rx_handle) != ESP_OK) {
-        Serial.println("Audio: i2s_new_channel failed");
+        serial_log_println("Audio: i2s_new_channel failed");
         return false;
     }
 
@@ -49,17 +50,17 @@ static bool init_mic_i2s() {
     std_cfg.slot_cfg.slot_mask = I2S_STD_SLOT_LEFT;
 
     if (i2s_channel_init_std_mode(s_rx_handle, &std_cfg) != ESP_OK) {
-        Serial.println("Audio: i2s_channel_init_std_mode failed");
+        serial_log_println("Audio: i2s_channel_init_std_mode failed");
         return false;
     }
 
     if (i2s_channel_enable(s_rx_handle) != ESP_OK) {
-        Serial.println("Audio: i2s_channel_enable failed");
+        serial_log_println("Audio: i2s_channel_enable failed");
         return false;
     }
 
-    Serial.printf(
-        "Audio: mic I2S ready %d Hz WS=%d SCK=%d DIN=%d\n",
+    serial_log_printf(
+        "Audio: mic I2S ready %d Hz WS=%d SCK=%d DIN=%d",
         AUDIO_INPUT_SAMPLE_RATE,
         AUDIO_I2S_MIC_GPIO_WS,
         AUDIO_I2S_MIC_GPIO_SCK,
@@ -241,13 +242,13 @@ bool audio_record_wav(uint8_t** out_buf, size_t* out_len) {
 
     int16_t* pcm = alloc_pcm_buffer(max_samples);
     if (!pcm) {
-        Serial.println("Audio: PCM alloc failed");
+        serial_log_println("Audio: PCM alloc failed");
         return false;
     }
 
     PreRollBuffer pre_roll;
     if (!pre_roll.init(pre_roll_samples)) {
-        Serial.println("Audio: pre-roll alloc failed");
+        serial_log_println("Audio: pre-roll alloc failed");
         free(pcm);
         return false;
     }
@@ -256,11 +257,11 @@ bool audio_record_wav(uint8_t** out_buf, size_t* out_len) {
     if (!frame) {
         pre_roll.free_buffer();
         free(pcm);
-        Serial.println("Audio: frame alloc failed");
+        serial_log_println("Audio: frame alloc failed");
         return false;
     }
 
-    Serial.println("Audio: VAD listening, speak now...");
+    serial_log_println("Audio: VAD listening, speak now...");
 
     VadState state = VAD_WAIT_SPEECH;
     size_t pcm_count = 0;
@@ -274,7 +275,7 @@ bool audio_record_wav(uint8_t** out_buf, size_t* out_len) {
     while (!done) {
         size_t got = 0;
         if (!read_i2s_frame(frame, frame_samples, &got) || got == 0) {
-            Serial.println("Audio: i2s read failed");
+            serial_log_println("Audio: i2s read failed");
             break;
         }
 
@@ -297,9 +298,13 @@ bool audio_record_wav(uint8_t** out_buf, size_t* out_len) {
                     }
                     pcm[pcm_count++] = frame[i];
                 }
-                Serial.printf("Audio: speech start (energy=%ld)\n", static_cast<long>(energy));
+                serial_log_printf("Audio: speech start (energy=%ld)", static_cast<long>(energy));
             } else if (now_ms - listen_start_ms >= AUDIO_VAD_LISTEN_TIMEOUT_MS) {
-                Serial.println("Audio: listen timeout, no speech");
+                serial_log_printf(
+                    "Audio: listen timeout, no speech (last_energy=%ld threshold=%d)",
+                    static_cast<long>(energy),
+                    AUDIO_VAD_START_THRESHOLD
+                );
                 done = true;
             }
             continue;
@@ -310,7 +315,7 @@ bool audio_record_wav(uint8_t** out_buf, size_t* out_len) {
             if (pcm_count >= max_samples) {
                 done = true;
                 success = true;
-                Serial.println("Audio: max duration reached");
+                serial_log_println("Audio: max duration reached");
                 break;
             }
             pcm[pcm_count++] = frame[i];
@@ -324,13 +329,13 @@ bool audio_record_wav(uint8_t** out_buf, size_t* out_len) {
         const uint32_t silence_ms = now_ms - last_voice_ms;
 
         if (speech_ms >= AUDIO_VAD_MAX_RECORD_MS) {
-            Serial.println("Audio: max record time");
+            serial_log_println("Audio: max record time");
             done = true;
             success = pcm_count > 0;
         } else if (
             speech_ms >= AUDIO_VAD_MIN_SPEECH_MS &&
             silence_ms >= AUDIO_VAD_SILENCE_MS) {
-            Serial.printf("Audio: speech end after %lu ms (silence %u ms)\n", speech_ms, AUDIO_VAD_SILENCE_MS);
+            serial_log_printf("Audio: speech end after %lu ms (silence %u ms)", speech_ms, AUDIO_VAD_SILENCE_MS);
             done = true;
             success = true;
         }
@@ -340,7 +345,7 @@ bool audio_record_wav(uint8_t** out_buf, size_t* out_len) {
     pre_roll.free_buffer();
 
     if (!success || pcm_count == 0) {
-        Serial.println("Audio: no valid speech captured");
+        serial_log_println("Audio: no valid speech captured");
         free(pcm);
         return false;
     }
@@ -354,7 +359,7 @@ bool audio_record_wav(uint8_t** out_buf, size_t* out_len) {
         wav = static_cast<uint8_t*>(malloc(actual_wav_bytes));
     }
     if (!wav) {
-        Serial.println("Audio: WAV alloc failed");
+        serial_log_println("Audio: WAV alloc failed");
         free(pcm);
         return false;
     }
@@ -367,6 +372,6 @@ bool audio_record_wav(uint8_t** out_buf, size_t* out_len) {
     *out_len = actual_wav_bytes;
 
     const uint32_t duration_ms = static_cast<uint32_t>(pcm_count * 1000 / AUDIO_INPUT_SAMPLE_RATE);
-    Serial.printf("Audio: WAV ready %u bytes, %u ms\n", actual_wav_bytes, duration_ms);
+    serial_log_printf("Audio: WAV ready %u bytes, %u ms", actual_wav_bytes, duration_ms);
     return true;
 }

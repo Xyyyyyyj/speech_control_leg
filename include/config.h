@@ -45,7 +45,7 @@
 #define WIFI_CONNECT_TIMEOUT_MS 30000
 
 // ── HTTP backend (legged_backend) ───────────────────────────────────────────
-#define HTTP_BACKEND_HOST       "192.168.15.175"
+#define HTTP_BACKEND_HOST       "192.168.25.175"
 #define HTTP_BACKEND_PORT       8080
 #define HTTP_AUDIO_UPLOAD_PATH  "/api/audio/upload"
 #define HTTP_UPLOAD_TIMEOUT_MS  8000

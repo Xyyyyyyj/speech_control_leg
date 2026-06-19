@@ -92,25 +92,39 @@ static void handleSerialCommands() {
 }
 
 static bool recordAndUpload() {
+    serial_log_println("Upload: start");
+
     if (!network_sta_connected()) {
-        serial_log_println("Upload: WiFi not connected");
+        serial_log_println("Upload: FAIL step=wifi (not connected)");
         return false;
     }
+    serial_log_printf(
+        "Upload: wifi ok IP=%s backend=http://%s:%d%s",
+        network_sta_local_ip().c_str(),
+        HTTP_BACKEND_HOST,
+        HTTP_BACKEND_PORT,
+        HTTP_AUDIO_UPLOAD_PATH
+    );
 
     if (!audio_init()) {
-        serial_log_println("Upload: audio init failed");
+        serial_log_println("Upload: FAIL step=audio_init (I2S mic)");
         return false;
     }
+    serial_log_println("Upload: audio init ok, VAD listening...");
 
     uint8_t* wav = nullptr;
     size_t wav_len = 0;
     if (!audio_record_wav(&wav, &wav_len)) {
-        serial_log_println("Upload: record failed");
+        serial_log_println("Upload: FAIL step=record (timeout/no speech/I2S error)");
         return false;
     }
+    serial_log_printf("Upload: record ok wav_len=%u bytes", static_cast<unsigned>(wav_len));
 
     const bool ok = http_client_upload_wav(wav, wav_len);
     free(wav);
+    if (!ok) {
+        serial_log_println("Upload: FAIL step=http (see HTTP log above)");
+    }
     return ok;
 }
 
@@ -149,7 +163,11 @@ static void recordTask(void* arg) {
         s_lastUploadOk = recordAndUpload();
         setBoardLed(s_lastUploadOk);
 
-        serial_log_println(s_lastUploadOk ? "Done: upload ok" : "Done: upload failed");
+        if (s_lastUploadOk) {
+            serial_log_println("Done: upload ok");
+        } else {
+            serial_log_println("Done: upload failed (see Upload:/Audio:/HTTP: lines above)");
+        }
 
         s_busy = false;
         vTaskDelay(pdMS_TO_TICKS(300));

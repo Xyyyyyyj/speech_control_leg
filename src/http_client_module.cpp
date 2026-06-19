@@ -4,6 +4,7 @@
 #include "config.h"
 #include "http_client_module.h"
 #include "network_module.h"
+#include "serial_log.h"
 
 static WiFiClient s_wifiClient;
 static HTTPClient s_http;
@@ -50,16 +51,21 @@ static void drainResponseBody() {
 
 bool http_client_upload_wav(const uint8_t* wav, size_t len) {
     if (!wav || len == 0) {
+        serial_log_println("HTTP: upload aborted (empty wav)");
         return false;
     }
     if (!network_sta_connected()) {
+        serial_log_println("HTTP: upload aborted (WiFi down)");
         http_client_reset();
         return false;
     }
 
+    const String url = uploadUrl();
+    serial_log_printf("HTTP: POST %s len=%u", url.c_str(), static_cast<unsigned>(len));
+
     http_client_reset();
-    if (!s_http.begin(s_wifiClient, uploadUrl())) {
-        Serial.println("HTTP: begin failed");
+    if (!s_http.begin(s_wifiClient, url)) {
+        serial_log_println("HTTP: begin failed (bad URL or client)");
         return false;
     }
 
@@ -69,12 +75,12 @@ bool http_client_upload_wav(const uint8_t* wav, size_t len) {
     if (code >= 200 && code < 300) {
         drainResponseBody();
         http_client_reset();
-        Serial.printf("HTTP: upload ok code=%d len=%u\n", code, len);
+        serial_log_printf("HTTP: upload ok code=%d len=%u", code, static_cast<unsigned>(len));
         return true;
     }
 
-    Serial.printf(
-        "HTTP: upload failed code=%d (%s)\n",
+    serial_log_printf(
+        "HTTP: upload failed code=%d (%s)",
         code,
         HTTPClient::errorToString(code).c_str()
     );
